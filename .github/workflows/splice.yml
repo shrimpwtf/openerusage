@@ -1,0 +1,222 @@
+name: Splice
+
+# Trails robinebers/openusage: every upstream release published since BASELINE that has no release here
+# yet gets Kimi spliced in, is tested, renamed, signed, notarized, and published under the same tag, with
+# upstream's channel (pre-release tags reach Early Access only).
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Upstream tag to (re)build, e.g. v0.8.2"
+        required: false
+        type: string
+      revision:
+        description: "Rebuild number for a tag already published here (1, 2, ...)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+
+# Each run rewrites the appcast on gh-pages, so runs never overlap.
+concurrency:
+  group: splice
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: robinebers/openusage
+  # The first upstream release this splice was written against.
+  BASELINE: "2026-12-04T07:37:41Z"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tags: ${{ steps.plan.outputs.tags }}
+    steps:
+      - name: List upstream releases not published here
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$REQUESTED" ]; then
+            echo "tags=$(jq -cn --arg tag "$REQUESTED" '[$tag]')" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api --paginate "repos/$UPSTREAM/releases" \
+            --jq '.[] | select(.draft | not) | select(.published_at >= env.BASELINE) | [.published_at, .tag_name] | @tsv' \
+            | sort | cut -f2 > upstream.txt
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name' > here.txt
+          # Oldest first, so the appcast grows in upstream's order.
+          tags="$({ grep -vxF -f here.txt upstream.txt || true; } | jq -cRn '[inputs]')"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "To splice: $tags"
+
+  splice:
+    needs: plan
+    if: needs.plan.outputs.tags != '[]'
+    runs-on: macos-26
+    # Signing secrets live in this environment, which waits for the owner's approval: upstream code is
+    # never built with them unreviewed.
+    environment: release
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        tag: ${{ fromJSON(needs.plan.outputs.tags) }}
+    env:
+      TAG: ${{ matrix.tag }}
+      REVISION: ${{ inputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Splice Kimi into the release
+        run: ./splice.sh "$TAG" "$RUNNER_TEMP/upstream"
+
+      - name: Test
+        working-directory: ${{ runner.temp }}/upstream
+        run: swift test
+
+      - name: Rename the app and resolve the version
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/upstream"
+          VERSION="${TAG#v}"
+          BUILD="$(script/build_number.sh "$TAG")"
+          RELEASE="$TAG"
+          if [ -n "$REVISION" ]; then
+            BUILD="$BUILD.$REVISION"
+            RELEASE="$TAG.r$REVISION"
+          fi
+          if [[ "$TAG" == *-* ]]; then CHANNEL=beta; else CHANNEL=stable; fi
+          python3 -I "$GITHUB_WORKSPACE/splice/apply.py" brand .
+          {
+            echo "VERSION=$VERSION"
+            echo "BUILD=$BUILD"
+            echo "RELEASE=$RELEASE"
+            echo "CHANNEL=$CHANNEL"
+            echo "DMG=OpenerUsage-$VERSION.dmg"
+          } >> "$GITHUB_ENV"
+
+      - name: Write release notes
+        working-directory: ${{ runner.temp }}/upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p feed
+          {
+            echo "OpenerUsage is an unofficial fork of [OpenUsage](https://github.com/$UPSTREAM) with Kimi added."
+            echo "Built from upstream [$TAG](https://github.com/$UPSTREAM/releases/tag/$TAG), whose notes follow."
+            echo
+            gh release view "$TAG" --repo "$UPSTREAM" --json body --jq .body
+          } > "feed/OpenerUsage-$VERSION.md"
+
+      - name: Load the live appcast
+        working-directory: ${{ runner.temp }}/upstream
+        run: |
+          set -euo pipefail
+          live="https://github.com/$GITHUB_REPOSITORY.git"
+          set +e
+          git ls-remote --exit-code --heads "$live" gh-pages >/dev/null 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch --quiet --depth 1 "$live" gh-pages
+            git show FETCH_HEAD:appcast.xml > feed/appcast.xml
+            python3 -I script/check_appcast.py preflight feed/appcast.xml "$TAG" "$BUILD"
+          elif [ "$rc" -ne 2 ]; then
+            echo "Could not reach $live; not risking the live feed." >&2
+            exit 1
+          fi
+
+      - name: Import Developer ID certificate
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+
+      - name: Build, sign, and notarize the DMG
+        working-directory: ${{ runner.temp }}/upstream
+        env:
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_APP_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          CODESIGN_IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
+          export CODESIGN_IDENTITY
+          export OPENUSAGE_VERSION="$VERSION" OPENUSAGE_BUILD="$BUILD"
+          export FEED_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/appcast.xml"
+          ./script/release.sh
+
+      - name: Generate and check the appcast
+        working-directory: ${{ runner.temp }}/upstream
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          GA="$(find .build/artifacts -type f -name generate_appcast | head -n1)"
+          before_arg=()
+          if [ -f feed/appcast.xml ]; then
+            cp feed/appcast.xml "$RUNNER_TEMP/appcast.before.xml"
+            before_arg=(--before "$RUNNER_TEMP/appcast.before.xml")
+          fi
+          channel_arg=()
+          if [ "$CHANNEL" = beta ]; then channel_arg=(--channel beta); fi
+          cp "dist/$DMG" "feed/$DMG"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | "$GA" \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE/" \
+            --maximum-versions 0 \
+            --embed-release-notes \
+            ${channel_arg[@]+"${channel_arg[@]}"} \
+            feed
+          grep -Eq "$DMG\"[^>]*sparkle:edSignature" feed/appcast.xml \
+            || { echo "New item for $DMG is missing or unsigned." >&2; exit 1; }
+          # A rebuild shares its tag's DMG name with the item it supersedes, so only first builds are checked.
+          if [ -z "$REVISION" ]; then
+            python3 -I script/check_appcast.py verify feed/appcast.xml "$TAG" --build "$BUILD" ${before_arg[@]+"${before_arg[@]}"}
+          fi
+          mkdir -p public
+          cp feed/appcast.xml public/appcast.xml
+
+      - name: Publish the release
+        working-directory: ${{ runner.temp }}/upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          flags=(--latest)
+          if [ "$CHANNEL" = beta ]; then flags=(--prerelease --latest=false); fi
+          gh release create "$RELEASE" "dist/$DMG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OpenerUsage ${RELEASE#v}" --notes-file "feed/OpenerUsage-$VERSION.md" "${flags[@]}"
+
+      - name: Publish the appcast
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ github.token }}
+          publish_branch: gh-pages
+          publish_dir: ${{ runner.temp }}/upstream/public
+          keep_files: true
+
+      - name: Report a release that could not be spliced
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="Splice failed for upstream $TAG"
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq length)"
+          [ "$open" != 0 ] || gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+            --body "See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The next scheduled run retries."
