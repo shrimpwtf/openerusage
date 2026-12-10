@@ -20,6 +20,10 @@ the 5-hour session, weekly, and monthly windows Kimi reports, and the membership
   beside OpenUsage. Accounts are added again.
 - No analytics or crash reports. The usage-sharing setting upstream shows has nothing to send.
 - The command-line helper keeps the name `openusage`; installing it replaces upstream's link.
+- Builds are ad-hoc signed and not notarized. macOS blocks the first launch: open the app once from
+  System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/OpenerUsage.app`.
+  Updates are verified with the fork's own EdDSA key. After an update, macOS may ask again whether the app
+  may read its Keychain items.
 
 ## How releases are trailed
 
@@ -39,7 +43,7 @@ whose code moved too far fails the splice and opens an issue; nothing ships with
 cd build/v0.8.2-beta.1
 script/test_quiet.sh
 python3 -I ../../splice/apply.py brand .
-CODESIGN_IDENTITY="Developer ID Application: ..." SPARKLE_PUBLIC_KEY="..." \
+CODESIGN_IDENTITY=- SPARKLE_PUBLIC_KEY="..." \
   OPENUSAGE_VERSION=0.8.2-beta.1 ALLOW_UNNOTARIZED=1 \
   FEED_URL=https://shrimpwtf.github.io/openerusage/appcast.xml ./script/release.sh
 ```
@@ -48,15 +52,14 @@ CODESIGN_IDENTITY="Developer ID Application: ..." SPARKLE_PUBLIC_KEY="..." \
 
 The repository is `shrimpwtf/openerusage`, with GitHub Pages serving the `gh-pages` branch. Each
 release job runs in the `release` environment, which waits for the owner's approval in the Actions tab
-before it builds upstream's code with the signing secrets. All settings below belong to that environment.
+before it builds upstream's code and signs the update feed. Both settings belong to that environment.
 
 | Setting | Kind | Value |
 |---|---|---|
 | `SPARKLE_PUBLIC_KEY` | variable | base64 EdDSA public key |
 | `SPARKLE_PRIVATE_KEY` | secret | its base64 private key |
-| `APPLE_CERTIFICATE` | secret | Developer ID Application `.p12`, base64 |
-| `APPLE_CERTIFICATE_PASSWORD` | secret | the `.p12` password |
-| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | secrets | notarization login, with an app-specific password |
+
+The private key is also kept in the owner's login Keychain under the Sparkle account `openerusage`.
 
 GitHub pauses scheduled workflows in a repository with no commits for 60 days; re-enable it from the
 Actions tab if upstream goes quiet.

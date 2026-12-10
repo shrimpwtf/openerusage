@@ -1,7 +1,7 @@
 name: Splice
 
 # Trails robinebers/openusage: every upstream release published since BASELINE that has no release here
-# yet gets Kimi spliced in, is tested, renamed, signed, notarized, and published under the same tag, with
+# yet gets Kimi spliced in, is tested, renamed, built, and published under the same tag, with
 # upstream's channel (pre-release tags reach Early Access only).
 on:
   schedule:
@@ -139,23 +139,15 @@ jobs:
             exit 1
           fi
 
-      - name: Import Developer ID certificate
-        uses: apple-actions/import-codesign-certs@v7
-        with:
-          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
-          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-
-      - name: Build, sign, and notarize the DMG
+      # Ad-hoc signed and not notarized: the update feed is signed with the fork's own EdDSA key instead.
+      - name: Build the DMG
         working-directory: ${{ runner.temp }}/upstream
         env:
           SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
-          NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
-          NOTARY_APP_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          NOTARY_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CODESIGN_IDENTITY: "-"
+          ALLOW_UNNOTARIZED: "1"
         run: |
           set -euo pipefail
-          CODESIGN_IDENTITY="$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
-          export CODESIGN_IDENTITY
           export OPENUSAGE_VERSION="$VERSION" OPENUSAGE_BUILD="$BUILD"
           export FEED_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/appcast.xml"
           ./script/release.sh
