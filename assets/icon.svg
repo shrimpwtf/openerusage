@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#e11d48"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">O</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b6cf7"/><stop offset="1" stop-color="#5b3fe0"/></linearGradient></defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)"/>
+  <path fill="#ffffff" transform="translate(512 512) scale(0.8) translate(-512 -512)" d="M 292.8 767.81 A 310 310 0 1 1 731.2 767.81 A 60 60 0 0 1 646.35 682.96 A 190 190 0 1 0 377.65 682.96 A 60 60 0 0 1 292.8 767.81 Z M 568.84 544.38 L 643.1 470.12 A 37.2 37.2 0 0 0 590.49 417.51 L 516.23 491.77 A 57 57 0 1 0 568.84 544.38 Z"/>
 </svg>

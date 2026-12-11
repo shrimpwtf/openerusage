@@ -181,10 +181,13 @@ def brand(checkout: Checkout):
                   r"<key>\1</key><string>$PRODUCT_NAME</string>", count=2)
     checkout.edit(release, r'"\$STAGE/\$APP_NAME\.app"', '"$STAGE/$PRODUCT_NAME.app"')
     checkout.edit(release, r'-volname "\$APP_NAME"', '-volname "$PRODUCT_NAME"')
+    # Builds are ad-hoc signed. The hardened runtime's library validation rejects an ad-hoc Sparkle.framework,
+    # so the app would exit at launch; the runtime only matters for notarization, which these builds skip.
+    checkout.edit(release, r"--options runtime ", "", count=3)
 
     checkout.edit("script/check_appcast.py", r"/OpenUsage-\{version\}\.dmg", f"/{APP}-{{version}}.dmg")
 
-    # Upstream's logo and icon are trademarks: every file of ours here replaces one of theirs.
+    # The fork's own icon and mark replace upstream's, which are trademarks; Swift files are new.
     assets = HERE / "brand"
     for file in sorted(assets.rglob("*")):
         if not file.is_file():

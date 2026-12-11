@@ -20,7 +20,7 @@ the 5-hour session, weekly, and monthly windows Kimi reports, and the membership
   beside OpenUsage. Accounts are added again.
 - No analytics or crash reports. The usage-sharing setting upstream shows has nothing to send.
 - The command-line helper keeps the name `openusage`; installing it replaces upstream's link.
-- Builds are ad-hoc signed and not notarized. macOS blocks the first launch: open the app once from
+- Builds are ad-hoc signed, without the hardened runtime, and not notarized. macOS blocks the first launch: open the app once from
   System Settings > Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/OpenerUsage.app`.
   Updates are verified with the fork's own EdDSA key. After an update, macOS may ask again whether the app
   may read its Keychain items.
@@ -33,7 +33,9 @@ own `script/release.sh`, then publishes the DMG and appcast under the same tag a
 whose code moved too far fails the splice and opens an issue; nothing ships without Kimi.
 
 `splice/apply.py` holds every edit to upstream files, each anchored on upstream text. `splice/kimi/` and
-`splice/brand/` hold the files copied in. After fixing a splice, rebuild a tag from the workflow's
+`splice/brand/` hold the files copied in. The app icon's source is `assets/AppIcon.icon`; after changing
+it, recompile `splice/brand/assets/AppIcon.prebuilt` with upstream's `script/compile_icon.sh` steps
+(`xcrun actool assets/AppIcon.icon --compile splice/brand/assets/AppIcon.prebuilt --app-icon AppIcon ...`). After fixing a splice, rebuild a tag from the workflow's
 **Run workflow** button; give a revision if that tag is already published here.
 
 ## Build locally
