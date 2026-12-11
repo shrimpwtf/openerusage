@@ -51,7 +51,8 @@ jobs:
           gh api --paginate "repos/$UPSTREAM/releases" \
             --jq '.[] | select(.draft | not) | select(.published_at >= env.BASELINE) | [.published_at, .tag_name] | @tsv' \
             | sort | cut -f2 > upstream.txt
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name' > here.txt
+          # A rebuild (v1.2.3.r1) stands for its upstream tag, so deleting a broken first build never requeues it.
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name | sub("\\.r[0-9]+$"; "")' > here.txt
           # Oldest first, so the appcast grows in upstream's order.
           tags="$({ grep -vxF -f here.txt upstream.txt || true; } | jq -cRn '[inputs]')"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
