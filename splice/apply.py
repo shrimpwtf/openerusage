@@ -66,13 +66,21 @@ class Checkout:
 
 DESCRIPTORS = """        case .kimi:
             [
-                .percent(key: "session", provider: provider, title: "Session")
-                    .exportingLimit("session", unit: "percent"),
-                .percent(key: "weekly", provider: provider, title: "Weekly")
-                    .exportingLimit("weekly", unit: "percent"),
-                .percent(key: "monthly", provider: provider, title: "Monthly")
-                    .exportingLimit("monthly", unit: "percent")
+                percent("session", "Session"),
+                percent("weekly", "Weekly"),
+                percent("monthly", "Monthly")
             ]
+"""
+
+PROVIDERS_SECTION = """## Kimi
+
+- Sign in with a Kimi device code on kimi.com, the sign-in the Kimi CLI uses. The account takes the
+  Kimi user it signs in as.
+- The card shows the Kimi Code plan, the 5-hour Session, and the Weekly and Monthly limits Kimi reports.
+- Kimi reports some windows both as a share used and as request counts; the card shows the more used.
+- An account without a Kimi Code plan has no limits, and the card says so.
+- International (kimi.ai) accounts and API keys aren't supported.
+
 """
 
 
@@ -93,20 +101,26 @@ def kimi(checkout: Checkout):
     checkout.edit(logins, r"^private func deviceAuthorization\(", "func deviceAuthorization(")
     checkout.after_line(logins, r"^        case \.grok: GrokLogin\(\)", "        case .kimi: KimiLogin()\n")
 
-    runtime = "Sources/OpenUsage/Providers/AccountProviderRuntime.swift"
-    # The switches that list every provider without a behaviour of its own.
-    checkout.edit(runtime, r"^(\s*case \.[^\n:]*\.grok)(?=, )", r"\1, .kimi", count=None)
-    checkout.after_line(runtime, r"^            case \.grok: try await refreshGrok", "            case .kimi: try await refreshKimi(credential)\n")
+    checkout.after_line("Sources/OpenUsage/Providers/AccountProviderRuntime.swift",
+                        r"^            case \.grok: try await refreshGrok", "            case .kimi: try await refreshKimi(credential)\n")
 
-    checkout.before("Sources/OpenUsage/Providers/AccountProviderRuntime+Descriptors.swift", r"^        case \.grok:\n", DESCRIPTORS)
+    checkout.edit("Sources/OpenUsage/Stores/LayoutStore+MenuBar.swift",
+                  r'^(        case [^\n:]*\.muse[^\n:]*)(?=: \["session", "weekly"\]$)', r"\1, .kimi")
+
+    checkout.before("Sources/OpenUsage/Providers/Provider+Descriptors.swift", r"^        case \.muse:\n", DESCRIPTORS)
     checkout.after_line(
         "Sources/OpenUsage/Development/DemoFactory.swift", r"^        case \.grok: \[",
         '        case .kimi: ["Andante", "Moderato", "Allegretto"]\n')
-    checkout.edit("Tests/OpenUsageTests/ResetClaimServiceTests.swift", r"^(\s*case \.[^\n:]*\.grok)(?=, )", r"\1, .kimi", count=None)
 
-    checkout.after_line(
-        "Tests/OpenUsageTests/LimitsEnvelopeTests.swift", r'^            "grok": \["weekly"\],',
-        '            "kimi": ["session", "weekly", "monthly"],\n')
+    # Upstream's documentation tests require every provider on these pages.
+    checkout.after_line("README.md", r"^- \*\*\[Grok\]\(docs/providers\.md#grok\)\*\*",
+                        "- **[Kimi](docs/providers.md#kimi)**: session, weekly, monthly via a kimi.com sign-in\n")
+    providers = "docs/providers.md"
+    checkout.after_line(providers, r"^\| Grok \| Device code", "| Kimi | Device code (kimi.com) | Session, Weekly, Monthly |\n")
+    checkout.after_line(providers, r"^\| Grok \| `openid",
+                        "| Kimi | none | The same device sign-in the Kimi CLI uses. OpenUsage only reads your plan limits with it. |\n")
+    checkout.before(providers, r"^## Muse Code\n", PROVIDERS_SECTION)
+    checkout.after_line("docs/cli.md", r"^\| Grok \| `grok` \|", "| Kimi | `kimi` | `session`, `weekly`, `monthly` |\n")
 
     checkout.add_strings({
         "Kimi device sign-in was denied.": "Kimi 设备登录被拒绝。",

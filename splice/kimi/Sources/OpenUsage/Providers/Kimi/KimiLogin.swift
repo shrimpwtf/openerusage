@@ -37,11 +37,11 @@ struct KimiLogin: ProviderLogin {
     /// Kimi rotates the refresh token on every renewal, and answers a spent or revoked one with 401 or 403.
     static func refresh(deviceID: String) -> @Sendable (String, any HTTPClient, Date) async throws -> OAuthGrant {
         { refreshToken, http, now in
-            let response = try await LoginHTTP.postForm(tokenURL, fields: [
+            let response = try await http.postForm(tokenURL, [
                 "client_id": clientID,
                 "grant_type": "refresh_token",
                 "refresh_token": refreshToken
-            ], using: http, headers: headers(deviceID: deviceID))
+            ], headers: headers(deviceID: deviceID))
             if ProviderError.isAuthFailure(response) { throw ProviderError.signInExpired(.kimi) }
             return try OAuthTokenResponse(renewal: response, kind: .kimi).grant(now: now)
         }
