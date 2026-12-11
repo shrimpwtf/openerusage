@@ -10,9 +10,10 @@ release.
 
 ## Kimi
 
-Add a Kimi account from the app's Accounts screen and approve the device code on kimi.com. The card shows
-the 5-hour session, weekly, and monthly windows Kimi reports, and the membership plan. International
-(kimi.ai) accounts and API keys are not supported.
+Add a **Kimi** account for an international kimi.ai account, or **Kimi (CN)** for a mainland China
+kimi.com account, from the app's Accounts screen, and approve the device code on that site. The card
+shows the 5-hour session, weekly, and monthly windows Kimi reports, and the membership plan. API keys
+are not supported.
 
 ## What else differs from upstream
 

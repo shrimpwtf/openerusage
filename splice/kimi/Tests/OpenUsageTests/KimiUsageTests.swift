@@ -35,31 +35,38 @@ final class KimiUsageTests: XCTestCase {
         }
     }
 
-    func testSignInKeepsTheDeviceItUsedAndNamesTheAccountByItsUser() async throws {
+    func testEachRegionSignsInOnItsOwnDomainKeepingTheDeviceItUsed() async throws {
         let claims = Data(#"{"user_id":"u-1"}"#.utf8).base64EncodedString()
-        let http = RoutingHTTPClient { request in
-            request.url == KimiLogin.deviceURL
-                ? .json(#"{"device_code":"d","user_code":"ABCD","verification_uri_complete":"https://www.kimi.com/code/authorize_device?user_code=ABCD","expires_in":60,"interval":0}"#)
-                : .json(#"{"access_token":"h.\#(claims).s","refresh_token":"r","expires_in":900}"#)
+        for (kind, host) in [(ProviderKind.kimi, "auth.kimi.ai"), (.kimiCN, "auth.kimi.com")] {
+            let http = RoutingHTTPClient { request in
+                request.url == KimiLogin.authURL("device_authorization", for: kind)
+                    ? .json(#"{"device_code":"d","user_code":"ABCD","verification_uri_complete":"https://www.kimi.com/code/authorize_device?user_code=ABCD","expires_in":60,"interval":0}"#)
+                    : .json(#"{"access_token":"h.\#(claims).s","refresh_token":"r","expires_in":900}"#)
+            }
+
+            let result = try await KimiLogin(kind: kind, http: http).login(prompt: { _ in }, pastedCode: AsyncStream { $0.finish() })
+
+            guard case .oauth(let tokens) = result.credential else { return XCTFail("expected tokens") }
+            XCTAssertEqual(result.label, kind.displayName)
+            XCTAssertEqual(tokens.refreshToken, "r")
+            XCTAssertEqual(tokens.extras[OAuthTokens.identityKey], "\(kind.rawValue):u-1")
+            XCTAssertEqual(Set(http.requests.compactMap { $0.url.host }), [host])
+            let sent = Set(http.requests.map { $0.headers["X-Msh-Device-Id"] ?? "" })
+            XCTAssertEqual(sent, [try XCTUnwrap(tokens.extras[KimiLogin.deviceKey])])
         }
-
-        let result = try await KimiLogin(http: http).login(prompt: { _ in }, pastedCode: AsyncStream { $0.finish() })
-
-        guard case .oauth(let tokens) = result.credential else { return XCTFail("expected tokens") }
-        XCTAssertEqual(tokens.refreshToken, "r")
-        XCTAssertEqual(tokens.extras[OAuthTokens.identityKey], "kimi:u-1")
-        let sent = Set(http.requests.map { $0.headers["X-Msh-Device-Id"] ?? "" })
-        XCTAssertEqual(sent, [try XCTUnwrap(tokens.extras[KimiLogin.deviceKey])])
     }
 
-    func testARefusedRenewalIsAnExpiredSignIn() async {
-        let http = RoutingHTTPClient { _ in .json(#"{"error":"unauthorized"}"#, status: 401) }
+    func testARefusedRenewalIsAnExpiredSignInOfThatRegion() async {
+        for kind in [ProviderKind.kimi, .kimiCN] {
+            let http = RoutingHTTPClient { _ in .json(#"{"error":"unauthorized"}"#, status: 401) }
 
-        do {
-            _ = try await KimiLogin.refresh(deviceID: "d")("r", http, Date())
-            XCTFail("expected a refusal")
-        } catch {
-            XCTAssertEqual(error as? ProviderError, .signInExpired(.kimi))
+            do {
+                _ = try await KimiLogin.refresh(kind, deviceID: "d")("r", http, Date())
+                XCTFail("expected a refusal")
+            } catch {
+                XCTAssertEqual(error as? ProviderError, .signInExpired(kind))
+            }
+            XCTAssertEqual(http.requests.first?.url.host, "auth.\(kind.kimiDomain)")
         }
     }
 }

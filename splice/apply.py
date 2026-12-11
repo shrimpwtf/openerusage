@@ -64,7 +64,7 @@ class Checkout:
         file.write_text(json.dumps(catalog, ensure_ascii=False, indent=2, separators=(",", " : ")) + "\n")
 
 
-DESCRIPTORS = """        case .kimi:
+DESCRIPTORS = """        case .kimi, .kimiCN:
             [
                 percent("session", "Session"),
                 percent("weekly", "Weekly"),
@@ -74,12 +74,15 @@ DESCRIPTORS = """        case .kimi:
 
 PROVIDERS_SECTION = """## Kimi
 
-- Sign in with a Kimi device code on kimi.com, the sign-in the Kimi CLI uses. The account takes the
-  Kimi user it signs in as.
+- For international accounts on kimi.ai. Sign in with a Kimi device code, the sign-in the Kimi CLI uses.
 - The card shows the Kimi Code plan, the 5-hour Session, and the Weekly and Monthly limits Kimi reports.
 - Kimi reports some windows both as a share used and as request counts; the card shows the more used.
 - An account without a Kimi Code plan has no limits, and the card says so.
-- International (kimi.ai) accounts and API keys aren't supported.
+- API keys aren't supported.
+
+## Kimi (CN)
+
+- For mainland China accounts on kimi.com. Everything else works as [Kimi](#kimi) does.
 
 """
 
@@ -90,37 +93,41 @@ def kimi(checkout: Checkout):
         raise SpliceError("upstream now ships a Kimi provider; retire the splice")
     checkout.copy_tree(HERE / "kimi")
 
-    checkout.after_line(account, r"^    case grok$", "    case kimi\n")
-    checkout.after_line(account, r'^        case \.grok: "Grok"', '        case .kimi: "Kimi"\n')
+    checkout.after_line(account, r"^    case grok$", '    case kimi\n    case kimiCN = "kimi-cn"\n')
+    checkout.after_line(account, r'^        case \.grok: "Grok"', '        case .kimi: "Kimi"\n        case .kimiCN: "Kimi (CN)"\n')
     checkout.after_line(
         account, r'^        case \.grok: \[\.init\(label: "Usage Dashboard"',
-        '        case .kimi: [.init(label: "Usage Dashboard", url: URL(string: "https://www.kimi.com/code/console")!)]\n')
-    checkout.edit(account, r"^(        case [^\n]*\.grok)(?=[^\n]*: \[\.oauth\]$)", r"\1, .kimi")
+        '        case .kimi, .kimiCN: [.init(label: "Usage Dashboard", url: URL(string: "https://www.\\(kimiDomain)/code/console")!)]\n')
+    checkout.edit(account, r"^(        case [^\n]*\.grok)(?=[^\n]*: \[\.oauth\]$)", r"\1, .kimi, .kimiCN")
 
     logins = "Sources/OpenUsage/Services/DeviceProviderLogins.swift"
     checkout.edit(logins, r"^private func deviceAuthorization\(", "func deviceAuthorization(")
-    checkout.after_line(logins, r"^        case \.grok: GrokLogin\(\)", "        case .kimi: KimiLogin()\n")
+    checkout.after_line(logins, r"^        case \.grok: GrokLogin\(\)", "        case .kimi, .kimiCN: KimiLogin(kind: kind)\n")
 
     checkout.after_line("Sources/OpenUsage/Providers/AccountProviderRuntime.swift",
-                        r"^            case \.grok: try await refreshGrok", "            case .kimi: try await refreshKimi(credential)\n")
+                        r"^            case \.grok: try await refreshGrok", "            case .kimi, .kimiCN: try await refreshKimi(credential)\n")
 
     checkout.edit("Sources/OpenUsage/Stores/LayoutStore+MenuBar.swift",
-                  r'^(        case [^\n:]*\.muse[^\n:]*)(?=: \["session", "weekly"\]$)', r"\1, .kimi")
+                  r'^(        case [^\n:]*\.muse[^\n:]*)(?=: \["session", "weekly"\]$)', r"\1, .kimi, .kimiCN")
 
     checkout.before("Sources/OpenUsage/Providers/Provider+Descriptors.swift", r"^        case \.muse:\n", DESCRIPTORS)
     checkout.after_line(
         "Sources/OpenUsage/Development/DemoFactory.swift", r"^        case \.grok: \[",
-        '        case .kimi: ["Andante", "Moderato", "Allegretto"]\n')
+        '        case .kimi, .kimiCN: ["Andante", "Moderato", "Allegretto"]\n')
 
     # Upstream's documentation tests require every provider on these pages.
     checkout.after_line("README.md", r"^- \*\*\[Grok\]\(docs/providers\.md#grok\)\*\*",
-                        "- **[Kimi](docs/providers.md#kimi)**: session, weekly, monthly via a kimi.com sign-in\n")
+                        "- **[Kimi](docs/providers.md#kimi)**: session, weekly, monthly for kimi.ai accounts\n"
+                        "- **[Kimi (CN)](docs/providers.md#kimi-cn)**: the same for kimi.com accounts\n")
     providers = "docs/providers.md"
-    checkout.after_line(providers, r"^\| Grok \| Device code", "| Kimi | Device code (kimi.com) | Session, Weekly, Monthly |\n")
+    checkout.after_line(providers, r"^\| Grok \| Device code",
+                        "| Kimi | Device code (kimi.ai) | Session, Weekly, Monthly |\n"
+                        "| Kimi (CN) | Device code (kimi.com) | Session, Weekly, Monthly |\n")
     checkout.after_line(providers, r"^\| Grok \| `openid",
-                        "| Kimi | none | The same device sign-in the Kimi CLI uses. OpenUsage only reads your plan limits with it. |\n")
+                        "| Kimi | none | The same device sign-in the Kimi CLI uses, on kimi.ai or kimi.com. OpenUsage only reads your plan limits with it. |\n")
     checkout.before(providers, r"^## Muse Code\n", PROVIDERS_SECTION)
-    checkout.after_line("docs/cli.md", r"^\| Grok \| `grok` \|", "| Kimi | `kimi` | `session`, `weekly`, `monthly` |\n")
+    checkout.after_line("docs/cli.md", r"^\| Grok \| `grok` \|",
+                        "| Kimi | `kimi` | `session`, `weekly`, `monthly` |\n| Kimi (CN) | `kimi-cn` | `session`, `weekly`, `monthly` |\n")
 
     checkout.add_strings({
         "Kimi device sign-in was denied.": "Kimi 设备登录被拒绝。",
