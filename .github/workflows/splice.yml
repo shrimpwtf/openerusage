@@ -132,8 +132,11 @@ jobs:
           set -e
           if [ "$rc" -eq 0 ]; then
             git fetch --quiet --depth 1 "$live" gh-pages
-            git show FETCH_HEAD:appcast.xml > feed/appcast.xml
-            python3 -I script/check_appcast.py preflight feed/appcast.xml "$TAG" "$BUILD"
+            # gh-pages exists before the first release publishes a feed to it.
+            if git cat-file -e FETCH_HEAD:appcast.xml 2>/dev/null; then
+              git show FETCH_HEAD:appcast.xml > feed/appcast.xml
+              python3 -I script/check_appcast.py preflight feed/appcast.xml "$TAG" "$BUILD"
+            fi
           elif [ "$rc" -ne 2 ]; then
             echo "Could not reach $live; not risking the live feed." >&2
             exit 1
