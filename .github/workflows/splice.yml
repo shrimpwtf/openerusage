@@ -28,8 +28,8 @@ concurrency:
 
 env:
   UPSTREAM: robinebers/openusage
-  # Publish time of the first upstream release this fork publishes (v0.8.2-beta.4); older ones are skipped.
-  BASELINE: "2026-12-08T08:38:51Z"
+  # Publish time of the first upstream release this fork publishes (v0.8.2); older ones are skipped.
+  BASELINE: "2026-12-12T08:45:00Z"
 
 jobs:
   plan:

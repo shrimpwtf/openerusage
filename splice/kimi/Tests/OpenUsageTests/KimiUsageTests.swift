@@ -26,6 +26,22 @@ final class KimiUsageTests: XCTestCase {
         XCTAssertEqual(percents(usage), ["Session": 75, "Weekly": 50, "Monthly": 25])
     }
 
+    func testEveryMembershipLevelShowsItsPlanNameAndAnUnlistedOneShowsInWords() throws {
+        func plan(_ level: String?) throws -> String? {
+            let membership = level.map { #""user":{"membership":{"level":"\#($0)"}},"# } ?? ""
+            let body = #"{\#(membership)"usages":{"limit_5h":{"used_ratio":0.1,"reset_time":"2026-12-04T13:33:02Z"}}}"#
+            return try KimiUsageMapper.map(Data(body.utf8)).plan
+        }
+
+        XCTAssertEqual(try plan("LEVEL_FREE"), "Adagio")
+        XCTAssertEqual(try plan("LEVEL_BASIC"), "Moderato")
+        XCTAssertEqual(try plan("LEVEL_ADVANCED"), "Allegro")
+        XCTAssertEqual(try plan("LEVEL_STANDARD"), "Vivace")
+        XCTAssertEqual(try plan("LEVEL_TEAM_PLUS"), "Team Plus")
+        XCTAssertNil(try plan("LEVEL_"))
+        XCTAssertNil(try plan(nil))
+    }
+
     func testAnAccountWithoutPlanLimitsSaysSoAndAMalformedWindowIsInvalid() {
         XCTAssertThrowsError(try KimiUsageMapper.map(Data(#"{"user":{}}"#.utf8))) { error in
             guard case ProviderError.unavailable = error else { return XCTFail("got \(error)") }

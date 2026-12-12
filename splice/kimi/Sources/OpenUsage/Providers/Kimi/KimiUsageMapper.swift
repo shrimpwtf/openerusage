@@ -88,16 +88,22 @@ enum KimiUsageMapper {
             .first
     }
 
-    /// The names Kimi's V1 membership catalog gives its levels; a level it doesn't list shows no plan.
+    /// The plan names Kimi's membership catalog gives its levels. `LEVEL_STANDARD` is the top tier, not a
+    /// middle one. A level outside the catalog, such as one of China's own tiers, shows in words: "LEVEL_PLUS"
+    /// reads "Plus".
     private static func planName(_ root: [String: Any]) -> String? {
         let membership = (root["user"] as? [String: Any])?["membership"] as? [String: Any]
-        return switch membership?["level"] as? String {
+        guard let level = (membership?["level"] as? String)?.nilIfEmpty else { return nil }
+        return switch level {
         case "LEVEL_FREE": "Adagio"
         case "LEVEL_TRIAL": "Andante"
         case "LEVEL_BASIC": "Moderato"
         case "LEVEL_INTERMEDIATE": "Allegretto"
         case "LEVEL_ADVANCED": "Allegro"
-        default: nil
+        case "LEVEL_STANDARD": "Vivace"
+        default:
+            level.replacingOccurrences(of: "LEVEL_", with: "")
+                .split(separator: "_").map { $0.capitalized }.joined(separator: " ").nilIfEmpty
         }
     }
 }
